@@ -6,6 +6,8 @@ This repository retains the historical chatbot and its Compose file for the cont
 
 The documentation build generates the files from the current docs, CLI reference and samples, and publishes them on GitHub Pages. The workflow in this repository copies them from the docs site every six hours, on main pushes, or on manual dispatch. It validates both before publishing; a failed refresh leaves the previous site intact.
 
+The planned Azure migration is cancelled; do not deploy the chatbot to Azure. Remove its unused federated credential through the infrastructure stack.
+
 ## Cutover
 
 1. Deploy the documentation build changes and verify both `https://docs.defang.io/data/knowledge_base.json` and `https://docs.defang.io/data/samples_examples.json` are valid, nonempty JSON arrays. Publish the static compatibility workflow and confirm it succeeds.
