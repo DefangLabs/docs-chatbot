@@ -1,3 +1,7 @@
+> **Archived:** Ask Defang is retired. Users can [connect their own coding agent to Defang](https://docs.defang.io/docs/ask), including through the Defang MCP server and agent skills. This repository now publishes only a static compatibility site, which serves `/data/knowledge_base.json` and `/data/samples_examples.json` for older CLI versions and redirects the root page to the agent documentation. The README below is kept unchanged for archival purposes and describes the former chatbot.
+
+---
+
 # Scikit RAG + OpenAI & Discord App for Defang
 
 This repository contains two projects:

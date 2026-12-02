@@ -1,38 +1,16 @@
-name: Build
+name: Validate static compatibility site
 on:
   push:
-    branches:
-      - '**'
+    branches: ['**']
+  pull_request:
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-
     steps:
-      - name: Install Docker Buildx
-        uses: docker/setup-buildx-action@v2
-
-      - name: Checkout Repo
-        uses: actions/checkout@v5
-
-      # Ruff linting steps
-      - name: Run Ruff linter
-        uses: astral-sh/ruff-action@v1
-        with:
-          version: "0.16.5"
-          args: check ./app
-
-      - name: Run Ruff formatter check
-        uses: astral-sh/ruff-action@v1
-        with:
-          version: "0.16.5"
-          args: "format --check"
-
-      - name: Build Docker image
-        working-directory: ./app
+      - uses: actions/checkout@v5
+      - name: Validate redirect destination
         run: |
-          docker buildx build \
-            --platform linux/amd64 \
-            .
+          grep -F 'https://docs.defang.io/docs/ask' static/index.html
