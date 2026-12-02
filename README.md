@@ -1,22 +1,148 @@
-# Ask Defang (retired)
+> **Archived:** Ask Defang is retired. Users can [connect their own coding agent to Defang](https://docs.defang.io/docs/ask), including through the Defang MCP server and agent skills. This repository now publishes only a static compatibility site, which serves `/data/knowledge_base.json` and `/data/samples_examples.json` for older CLI versions and redirects the root page to the agent documentation. The README below is kept unchanged for archival purposes and describes the former chatbot.
 
-Ask Defang is being retired. Users can [connect their own coding agent to Defang](https://docs.defang.io/docs/ask), including through the Defang MCP server and agent skills.
+---
 
-This repository retains the historical chatbot and its Compose file for the controlled teardown. The former automatic application deployment is replaced by a static compatibility site. The root page sends visitors to the agent documentation; `/data/knowledge_base.json` and `/data/samples_examples.json` remain available for older CLI versions. New CLI versions download these resources directly from `https://docs.defang.io/data/`.
+# Scikit RAG + OpenAI & Discord App for Defang
 
-The documentation build generates the files from the current docs, CLI reference and samples, and publishes them on GitHub Pages. The workflow in this repository copies them from the docs site every six hours, on main pushes, or on manual dispatch. It validates both before publishing; a failed refresh leaves the previous site intact.
+This repository contains two projects:
 
-The planned Azure migration is cancelled; do not deploy the chatbot to Azure. Remove its unused federated credential through the infrastructure stack.
+1. **Scikit RAG + OpenAI** in `/app`: A Flask-based Retrieval-Augmented Generation (RAG) chatbot using OpenAI's GPT model, scikit-learn, and Sentence Transformers for dynamic knowledge retrieval.
 
-## Cutover
+2. **Discord App for Defang** in `/discord-bot`: A Discord bot designed for Defang Software Labs, providing helpful resources and interacting with users via slash commands.
 
-1. Deploy the documentation build changes and verify both `https://docs.defang.io/data/knowledge_base.json` and `https://docs.defang.io/data/samples_examples.json` are valid, nonempty JSON arrays. Publish the static compatibility workflow and confirm it succeeds.
-2. A repository administrator must enable GitHub Pages for this repository using the `gh-pages` branch. The current `ask.defang.io` CAA record permits only `amazon.com`; add `letsencrypt.org` while retaining Amazon before the cutover, as required for [GitHub Pages HTTPS](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/troubleshooting-custom-domains-and-github-pages#https-errors). Configure the custom domain, then replace the existing address records with GitHub Pages address records (a CNAME cannot coexist with the same-name CAA record). HTTPS certificate issuance may take time after DNS changes, so plan for a possible interruption to older CLI downloads and preserve the old records for rollback. Enable HTTPS when ready; do not remove the old service during this step.
-3. Verify HTTPS on the old domain, the browser redirect, and both exact `/data/*.json` URLs with an existing CLI. Only then deprovision the old AWS `docs-chatbot` project and its app, Redis, Discord bot and managed LLM resources. Confirm the AWS stack, project, account and region before running teardown; retain the stack state until resource removal succeeds. Disable any separate Discord and Intercom integrations and monitoring that still target the retired endpoint.
-4. Confirm the retired service is gone and recheck both legacy URLs and the static refresh workflow. Keep the old domain and static compatibility files available for released CLI versions.
+---
 
-## Azure Static Web Apps alternative
+# Scikit RAG + OpenAI
 
-The cancelled Azure migration was for the chatbot services, not a static compatibility site. [Azure Static Web Apps](https://learn.microsoft.com/en-us/azure/static-web-apps/configuration) could instead serve the same two JSON files and return an HTTP redirect for `/`. It supports [TXT domain validation before moving traffic](https://learn.microsoft.com/en-us/azure/static-web-apps/custom-domain#zero-downtime-migration), but certificate readiness, the existing CAA restriction, DNS changes and both legacy URLs must still be verified before retiring the old service. This repository currently implements GitHub Pages, not an Azure deployment.
+### Overview
 
-Azure's [free plan](https://azure.microsoft.com/en-us/pricing/details/app-service/static/) has no SLA, includes 100 GB per subscription per month and stops serving sites that exceed its quotas; Microsoft describes it as intended for hobbies/personal projects. Check production requirements and shared subscription usage before selecting a tier. GitHub Pages has a [soft 100 GB monthly bandwidth limit](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits).
+This application demonstrates how to deploy a Flask-based Retrieval-Augmented Generation (RAG) chatbot using OpenAI's GPT model. The chatbot retrieves relevant documents from a knowledge base using scikit-learn and Sentence Transformers and then generates responses using OpenAI's GPT model.
+
+## Prerequisites
+
+1. Download [Defang CLI](https://github.com/DefangLabs/defang)
+2. (Optional) If you are using [Defang BYOC](https://docs.aws.amazon.com/cli/latest/userguide/cli-chap-configure.html) authenticated with your AWS account
+3. (Optional - for local development) [Docker CLI](https://docs.docker.com/engine/install/)
+
+## Deploying
+
+1. Open the terminal and type `defang login`
+2. Type `defang compose up` in the CLI.
+3. Your app will be running within a few minutes.
+
+## Local Development
+
+1. Clone the repository.
+2. Create a `.env` file in the root directory and set your OpenAI API key, or add the `OPENAI_API_KEY` to your `.zshrc` or `.bashrc` file.
+3. Run the command:
+
+   ```bash
+   docker compose -f compose.dev.yaml up --build
+   ```
+
+   This spins up a Docker container for the RAG chatbot.
+
+## Configuration
+
+- The knowledge base is the all the markdown files in the Defang docs [website](https://docs.defang.io/docs/intro). The logic for parsing can be found in `./app/get_knowledge_base.py`.
+- The file `get_knowledge_base.py` parses every webpage as specified into paragraphs and writes to `./data/knowledge_base.json` for the RAG retrieval.
+- To obtain your own knowledge base, please feel free to implement your own parsing scheme.
+- for local development, please use the `compose.dev.yaml` file where as for production, please use the `compose.yaml`.
+
+---
+
+# Discord App for Defang
+
+### Overview
+
+This is a Discord bot developed for [Defang Software Labs](https://github.com/DefangLabs). It provides helpful resources in a Discord server and interacts with users via slash commands. The bot is built using Discord's official [template](https://github.com/discord/discord-example-app).
+
+## Features
+
+### Slash Commands
+
+`/ask`: A command to ask Defang-related questions to the bot. The bot accesses the Ask Defang (ask.defang.io) API endpoint for retrieving responses.
+
+`/test`: A basic command to test functionality using the Discord API, without relying on external APIs.
+
+## Development
+
+### Project structure
+
+Below is a basic overview of the project structure:
+
+```
+├── .env.       -> .env file (not shown)
+├── app.js      -> main entrypoint for app
+├── commands.js -> slash command payloads + helpers
+├── utils.js    -> utility functions and enums
+├── package.json
+├── README.md
+└── .gitignore
+```
+
+### Setup project
+
+Before you start, you'll need to install [NodeJS](https://nodejs.org/en/download/) and [create a Discord app](https://discord.com/developers/applications) with the proper permissions:
+
+- `applications.commands`
+- `bot` (with Send Messages enabled)
+  Configuring the app is covered in detail in the [getting started guide](https://discord.com/developers/docs/getting-started).
+
+### Install dependencies
+
+```
+cd discord-bot
+npm install
+```
+
+### Get app credentials
+
+Fetch the credentials from your app's settings and add them to a `.env` file. You'll need your app ID (`DISCORD_APP_ID`), bot token (`DISCORD_TOKEN`), and public key (`DISCORD_PUBLIC_KEY`).
+You will also need an `ASK_TOKEN` to authenticate API calls to the Ask Defang endpoint.
+
+### Install slash commands
+
+The commands for the example app are set up in `commands.js`. All of the commands in the `ALL_COMMANDS` array at the bottom of `commands.js` will be installed when you run the `register` command configured in `package.json`:
+
+```
+cd discord-bot
+npm run register
+```
+
+### Running the app locally
+
+After your credentials are added, go ahead and run the app:
+
+```
+cd discord-bot
+npm run start
+```
+
+### Set up interactivity
+
+The project needs a public endpoint where Discord can send requests. To develop and test locally, you can use something like [`ngrok`](https://ngrok.com/) to tunnel HTTP traffic.
+
+Install ngrok if you haven't already, then start listening on port `3000` in a separate terminal:
+
+```
+ngrok http 3000
+```
+
+You should see your connection open:
+
+```
+Tunnel Status                 online
+Version                       2.0/2.0
+Web Interface                 http://127.0.0.1:4040
+Forwarding                    https://1234-someurl.ngrok.io -> localhost:3000
+
+Connections                  ttl     opn     rt1     rt5     p50     p90
+                              0       0       0.00    0.00    0.00    0.00
+```
+
+Copy the forwarding address that starts with `https`, in this case `https://1234-someurl.ngrok.io`, then go to your [app's settings](https://discord.com/developers/applications).
+
+On the **General Information** tab, there will be an **Interactions Endpoint URL**. Paste your ngrok address there, and append `/interactions` to it (`https://1234-someurl.ngrok.io/interactions` in the example).
+
+Click **Save Changes**, and your app should be ready to run 🚀
