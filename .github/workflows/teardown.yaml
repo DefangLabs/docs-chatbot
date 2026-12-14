@@ -74,6 +74,46 @@ jobs:
           provider: aws
           command: services
 
+      - name: Clear leftovers that block the destroy
+        # The first teardown (run 49226139604) deleted the services but stopped on three
+        # resources the destroy cannot remove by itself. IDs are pinned to that stack.
+        run: |
+          set -uo pipefail
+          # 1. kaniko build cache images (pushed outside Pulumi)
+          repo=docs-chatbot/kaniko-build
+          if aws ecr describe-repositories --repository-names "$repo" >/dev/null 2>&1; then
+            while ids=$(aws ecr list-images --repository-name "$repo" --max-items 100 --query imageIds --output json) && [ "$(jq length <<<"$ids")" -gt 0 ]; do
+              aws ecr batch-delete-image --repository-name "$repo" --image-ids "$ids" --query 'length(imageIds)'
+            done
+          fi
+          # 2. non-default records left in the stack's private zone
+          zone="Z0338508KVY9AZ1XR9QG"
+          if name=$(aws route53 get-hosted-zone --id "$zone" --query HostedZone.Name --output text 2>/dev/null); then
+            test "$name" = docs-chatbot.internal. || { echo "::error::$zone is $name, not docs-chatbot.internal."; exit 1; }
+            aws route53 list-resource-record-sets --hosted-zone-id "$zone" \
+              --query "ResourceRecordSets[?!(Type=='SOA' || Type=='NS')]" --output json > leftovers.json
+            cat leftovers.json
+            if [ "$(jq length leftovers.json)" -gt 0 ]; then
+              jq '{Changes: [.[] | {Action: "DELETE", ResourceRecordSet: .}]}' leftovers.json > delete.json
+              aws route53 change-resource-record-sets --hosted-zone-id "$zone" --change-batch file://delete.json
+            fi
+          fi
+          # 3. public addresses still mapped in the stack's VPC (block detaching the IGW)
+          vpc="vpc-0ca6515692184669c"
+          for region in us-east-1 us-west-2; do
+            aws ec2 describe-network-interfaces --region "$region" --filters "Name=vpc-id,Values=$vpc" \
+              --query 'NetworkInterfaces[].[NetworkInterfaceId,Status,InterfaceType,Association.PublicIp,Description]' --output table || true
+            for eni in $(aws ec2 describe-network-interfaces --region "$region" \
+                --filters "Name=vpc-id,Values=$vpc" "Name=status,Values=available" \
+                --query 'NetworkInterfaces[].NetworkInterfaceId' --output text 2>/dev/null); do
+              echo "deleting detached ENI $eni ($region)"; aws ec2 delete-network-interface --region "$region" --network-interface-id "$eni"
+            done
+            for alloc in $(aws ec2 describe-addresses --region "$region" --filters "Name=domain,Values=vpc" \
+                --query "Addresses[?NetworkInterfaceId==null].AllocationId" --output text 2>/dev/null); do
+              echo "unassociated EIP $alloc in $region (not released automatically)"
+            done
+          done
+
       - name: Defang compose down
         uses: DefangLabs/defang-github-action@v2
         with:
