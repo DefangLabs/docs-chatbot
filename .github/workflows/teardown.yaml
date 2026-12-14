@@ -1,0 +1,114 @@
+name: Tear down Ask Defang chatbot
+
+# One-off retirement of the ask.defang.io chatbot stack (app, redis, discord-bot, llm)
+# in the corp AWS account. ask.defang.io itself is now served by GitHub Pages from
+# DefangLabs/ask.defang.io, with DNS owned by defang-mvp's Pulumi. The chatbot's
+# own deploy used to create the ask.defang.io record, so its teardown may delete
+# the record that GitHub Pages now relies on: snapshot the record set first and put
+# it back afterwards.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type ask.defang.io to confirm the teardown
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  teardown:
+    if: inputs.confirm == 'ask.defang.io'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    environment: production
+    env:
+      DNS_ROLE: arn:aws:iam::258338292852:role/dnsadmin-39a19c3
+      RECORD: ask.defang.io.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Configure AWS Credentials for CI
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: us-west-2
+          role-to-assume: arn:aws:iam::488659951590:role/ci-role-d4fe904
+
+      - name: Configure AWS Credentials for Corp Website Account
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: us-east-1
+          role-chaining: true
+          role-duration-seconds: 3600
+          role-to-assume: arn:aws:iam::407839483216:role/admin
+
+      - name: Snapshot the ask.defang.io DNS records
+        # Fails (before anything is torn down) if the DNS role can't be assumed.
+        run: |
+          set -euo pipefail
+          read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN < <(aws sts assume-role \
+            --role-arn "$DNS_ROLE" --role-session-name ask-teardown \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+          # shellcheck disable=SC2016 # backticks are JMESPath literals
+          zone=$(aws route53 list-hosted-zones-by-name --dns-name defang.io. \
+            --query 'HostedZones[?Name==`defang.io.` && Config.PrivateZone==`false`].Id | [0]' --output text)
+          test -n "$zone" && test "$zone" != None
+          aws route53 list-resource-record-sets --hosted-zone-id "$zone" \
+            --query "ResourceRecordSets[?Name=='$RECORD' && (Type=='A' || Type=='AAAA' || Type=='CNAME')]" \
+            > "$RUNNER_TEMP/records.json"
+          cat "$RUNNER_TEMP/records.json"
+          test "$(jq length "$RUNNER_TEMP/records.json")" -gt 0
+          echo "ZONE=$zone" >> "$GITHUB_ENV"
+
+      - name: List the deployed services
+        continue-on-error: true
+        uses: DefangLabs/defang-github-action@v2
+        with:
+          cli-version: nightly
+          provider: aws
+          command: services
+
+      - name: Defang compose down
+        uses: DefangLabs/defang-github-action@v2
+        with:
+          cli-version: nightly
+          provider: aws
+          command: compose down
+
+      - name: Remove the chatbot's config values
+        continue-on-error: true
+        uses: DefangLabs/defang-github-action@v2
+        with:
+          cli-version: nightly
+          provider: aws
+          command: config rm ASK_TOKEN REBUILD_TOKEN SECRET_KEY SEGMENT_WRITE_KEY DISCORD_APP_ID DISCORD_TOKEN DISCORD_PUBLIC_KEY INTERCOM_TOKEN INTERCOM_ADMIN_ID OPENAI_API_KEY
+
+      - name: Restore the ask.defang.io DNS records
+        if: always() && env.ZONE != ''
+        run: |
+          set -euo pipefail
+          read -r AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN < <(aws sts assume-role \
+            --role-arn "$DNS_ROLE" --role-session-name ask-teardown-restore \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+          jq '{Comment: "restore ask.defang.io after chatbot teardown",
+               Changes: [.[] | {Action: "UPSERT", ResourceRecordSet: .}]}' \
+            "$RUNNER_TEMP/records.json" > "$RUNNER_TEMP/change.json"
+          aws route53 change-resource-record-sets --hosted-zone-id "$ZONE" \
+            --change-batch "file://$RUNNER_TEMP/change.json"
+
+      - name: Check ask.defang.io still serves the CLI data files
+        if: always()
+        run: |
+          set -euo pipefail
+          sleep 90
+          for f in knowledge_base.json samples_examples.json; do
+            curl -fsS --retry 5 --retry-delay 20 --retry-all-errors -o /dev/null \
+              -w "$f %{http_code}\n" "https://ask.defang.io/data/$f"
+          done

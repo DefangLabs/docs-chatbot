@@ -1,3 +1,8 @@
+> **Retired.** The Ask Defang chatbot (web UI, Discord bot, Intercom hook) is shut down.
+> `ask.defang.io` now serves only the static `data/` files installed CLIs need, from
+> [DefangLabs/ask.defang.io](https://github.com/DefangLabs/ask.defang.io). This repo is kept
+> for history; `.github/workflows/teardown.yaml` is the one-off teardown of the AWS stack.
+
 # Scikit RAG + OpenAI & Discord App for Defang
 
 This repository contains two projects:
